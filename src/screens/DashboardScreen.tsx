@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,90 +6,29 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
-  Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { StackNavigationProp } from '@react-navigation/stack';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  interpolate,
-} from 'react-native-reanimated';
-import Icon from 'react-native-vector-icons/Ionicons';
-
 import { useStore } from '../store/useStore';
-import { apiService } from '../services/api';
-import { RootStackParamList } from '../types';
-import { CreditCard } from '../types';
-
-type DashboardScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Main'>;
 
 const DashboardScreen: React.FC = () => {
-  const navigation = useNavigation<DashboardScreenNavigationProp>();
-  const {
-    user,
-    creditCards,
-    isLoading,
-    error,
-    setUser,
-    setCreditCards,
-    setLoading,
-    setError,
-    getTotalAvailableCredit,
-    getTotalCreditLimit,
-    getTotalCurrentBalance,
-    getPaymentDueIn24Hours,
-  } = useStore();
+  const navigation = useNavigation();
+  const { cards, payments, getTotalBalance, getTotalAvailableCredit } = useStore();
 
-  const [refreshing, setRefreshing] = useState(false);
-  const [selectedCardIndex, setSelectedCardIndex] = useState(0);
+  const refreshing = false;
 
-  // Animation values
-  const cardAnimation = useSharedValue(0);
-  const progressAnimation = useSharedValue(0);
+  const nextPayment = useMemo(() => {
+    const upcoming = payments
+      .filter((p) => !p.isPaid)
+      .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+    return upcoming[0] || null;
+  }, [payments]);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  const totalAvailableCredit = getTotalAvailableCredit();
+  const totalBalance = getTotalBalance();
 
-  useEffect(() => {
-    // Animate progress bar based on credit utilization
-    const totalLimit = getTotalCreditLimit();
-    const totalBalance = getTotalCurrentBalance();
-    const utilization = totalLimit > 0 ? totalBalance / totalLimit : 0;
-    
-    progressAnimation.value = withTiming(utilization, { duration: 1000 });
-  }, [creditCards]);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const [userData, cardsData] = await Promise.all([
-        apiService.getUser(),
-        apiService.getCreditCards(),
-      ]);
-      
-      setUser(userData);
-      setCreditCards(cardsData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadData();
-    setRefreshing(false);
-  };
-
-  const handleCardPress = (card: CreditCard) => {
-    navigation.navigate('CardDetails', { cardId: card.id });
+  const handleCardPress = (cardId: string) => {
+    // @ts-ignore stack route exists
+    navigation.navigate('CardDetails', { cardId });
   };
 
   const handlePaymentPress = () => {
@@ -124,73 +63,57 @@ const DashboardScreen: React.FC = () => {
     return '#F44336';
   };
 
-  const totalAvailableCredit = getTotalAvailableCredit();
-  const totalCreditLimit = getTotalCreditLimit();
-  const totalCurrentBalance = getTotalCurrentBalance();
-  const creditUtilization = totalCreditLimit > 0 ? totalCurrentBalance / totalCreditLimit : 0;
-  const paymentDueSoon = getPaymentDueIn24Hours();
+  const totalCreditLimit = useMemo(
+    () => cards.reduce((sum, c) => sum + (c.balance + c.availableCredit), 0),
+    [cards]
+  );
+  const creditUtilization = totalCreditLimit > 0 ? totalBalance / totalCreditLimit : 0;
+  const paymentDueSoon = !!nextPayment &&
+    new Date(nextPayment.dueDate).getTime() - Date.now() <= 24 * 60 * 60 * 1000;
 
-  const progressAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      width: `${interpolate(progressAnimation.value, [0, 1], [0, 100])}%`,
-    };
-  });
+  // const progressAnimatedStyle = useAnimatedStyle(() => {
+  //   return {
+  //     width: `${interpolate(progressAnimation.value, [0, 1], [0, 100])}%`,
+  //   };
+  // });
 
-  const cardAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [
-        {
-          translateX: withSpring(cardAnimation.value, {
-            damping: 15,
-            stiffness: 150,
-          }),
-        },
-      ],
-    };
-  });
+  // const cardAnimatedStyle = useAnimatedStyle(() => {
+  //   return {
+  //     transform: [
+  //       {
+  //         translateX: withSpring(cardAnimation.value, {
+  //           damping: 15,
+  //           stiffness: 150,
+  //         }),
+  //       },
+  //     ],
+  //   };
+  // });
 
-  if (isLoading && !refreshing) {
-    return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading...</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.errorContainer}>
-        <Icon name="alert-circle" size={48} color="#F44336" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={loadData}>
-          <Text style={styles.retryButtonText}>Retry</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
+  // No remote loading here; data is local via Zustand
 
   return (
     <ScrollView
       style={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        <RefreshControl refreshing={refreshing} onRefresh={() => {}} />
       }
     >
       {/* Header */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Hello, {user?.name || 'User'}!</Text>
+          <Text style={styles.greeting}>Hello!</Text>
           <Text style={styles.subtitle}>Here's your credit overview</Text>
         </View>
         {paymentDueSoon && (
           <View style={styles.alertBadge}>
-            <Icon name="warning" size={16} color="#FFF" />
+            <Text style={{ color: '#FFF' }}>⚠️</Text>
           </View>
         )}
       </View>
 
       {/* Credit Overview Card */}
-      <Animated.View style={[styles.overviewCard, cardAnimatedStyle]}>
+      <View style={styles.overviewCard}>
         <Text style={styles.cardTitle}>Total Available Credit</Text>
         <Text style={styles.availableCreditAmount}>
           {formatCurrency(totalAvailableCredit)}
@@ -215,19 +138,19 @@ const DashboardScreen: React.FC = () => {
           </View>
           <View style={styles.progressBarContainer}>
             <View style={styles.progressBarBackground}>
-              <Animated.View
+              <View
                 style={[
                   styles.progressBarFill,
                   {
                     backgroundColor: getCreditUtilizationColor(creditUtilization),
+                    width: `${creditUtilization * 100}%`,
                   },
-                  progressAnimatedStyle,
                 ]}
               />
             </View>
           </View>
         </View>
-      </Animated.View>
+      </View>
 
       {/* Credit Cards */}
       <View style={styles.section}>
@@ -237,18 +160,18 @@ const DashboardScreen: React.FC = () => {
           showsHorizontalScrollIndicator={false}
           style={styles.cardsScrollView}
         >
-          {creditCards.map((card, index) => (
+          {cards.map((card, index) => (
             <TouchableOpacity
               key={card.id}
               style={[
                 styles.creditCard,
                 { backgroundColor: index % 2 === 0 ? '#007AFF' : '#34C759' }
               ]}
-              onPress={() => handleCardPress(card)}
+              onPress={() => handleCardPress(card.id)}
             >
               <View style={styles.cardHeader}>
-                <Text style={styles.cardName}>{card.name}</Text>
-                <Text style={styles.cardNumber}>{card.cardNumber}</Text>
+                <Text style={styles.cardName}>{card.type}</Text>
+                <Text style={styles.cardNumber}>{card.number}</Text>
               </View>
               
               <View style={styles.cardBalance}>
@@ -262,12 +185,12 @@ const DashboardScreen: React.FC = () => {
                 <View>
                   <Text style={styles.nextPaymentLabel}>Next Payment</Text>
                   <Text style={styles.nextPaymentDate}>
-                    {formatDate(card.nextPaymentDate)}
+                    {nextPayment ? formatDate(nextPayment.dueDate) : 'N/A'}
                   </Text>
                 </View>
                 <View style={styles.daysUntilPayment}>
                   <Text style={styles.daysText}>
-                    {getDaysUntilPayment(card.nextPaymentDate)} days
+                    {nextPayment ? getDaysUntilPayment(nextPayment.dueDate) : '-'} days
                   </Text>
                 </View>
               </View>
@@ -284,7 +207,7 @@ const DashboardScreen: React.FC = () => {
             style={styles.actionButton}
             onPress={handlePaymentPress}
           >
-            <Icon name="card" size={24} color="#007AFF" />
+            <Text style={{ fontSize: 20 }}>💳</Text>
             <Text style={styles.actionButtonText}>Make Payment</Text>
           </TouchableOpacity>
           
@@ -292,16 +215,18 @@ const DashboardScreen: React.FC = () => {
             style={styles.actionButton}
             onPress={() => navigation.navigate('History')}
           >
-            <Icon name="time" size={24} color="#007AFF" />
+            <Text style={{ fontSize: 20 }}>🕒</Text>
             <Text style={styles.actionButtonText}>View History</Text>
           </TouchableOpacity>
+
+          
         </View>
       </View>
 
       {/* Payment Reminders */}
       {paymentDueSoon && (
         <View style={styles.reminderCard}>
-          <Icon name="warning" size={24} color="#FF9500" />
+          <Text style={{ fontSize: 20 }}>⚠️</Text>
           <View style={styles.reminderContent}>
             <Text style={styles.reminderTitle}>Payment Due Soon!</Text>
             <Text style={styles.reminderText}>

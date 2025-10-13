@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,87 +11,36 @@ import {
   Modal,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { StackNavigationProp } from '@react-navigation/stack';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
-import Icon from 'react-native-vector-icons/Ionicons';
-
 import { useStore } from '../store/useStore';
-import { apiService } from '../services/api';
-import { RootStackParamList } from '../types';
-import { Payment, CreditCard } from '../types';
-
-type PaymentsScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Main'>;
 
 const PaymentsScreen: React.FC = () => {
-  const navigation = useNavigation<PaymentsScreenNavigationProp>();
-  const {
-    creditCards,
-    payments,
-    isLoading,
-    error,
-    setCreditCards,
-    setPayments,
-    setLoading,
-    setError,
-    addPayment,
-    updatePayment,
-  } = useStore();
+  const navigation = useNavigation();
+  const { cards, payments, updatePayment } = useStore();
 
   const [refreshing, setRefreshing] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [selectedCard, setSelectedCard] = useState<CreditCard | null>(null);
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
+  const selectedPayment = useMemo(
+    () => payments.find((p) => p.id === selectedPaymentId) || null,
+    [payments, selectedPaymentId]
+  );
   const [paymentAmount, setPaymentAmount] = useState('');
-  const [paymentType, setPaymentType] = useState<'minimum' | 'full' | 'custom'>('minimum');
-
-  // Animation values
-  const modalAnimation = useSharedValue(0);
-  const buttonAnimation = useSharedValue(1);
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const [cardsData, paymentsData] = await Promise.all([
-        apiService.getCreditCards(),
-        apiService.getPayments(),
-      ]);
-      
-      setCreditCards(cardsData);
-      setPayments(paymentsData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData();
+    // Data is local, just simulate refresh delay
+    await new Promise((r) => setTimeout(r, 400));
     setRefreshing(false);
   };
 
-  const handleMakePayment = (card: CreditCard) => {
-    setSelectedCard(card);
-    setPaymentAmount(card.minimumPayment.toString());
-    setPaymentType('minimum');
+  const handleMakePayment = (paymentId: string, suggestedAmount: number) => {
+    setSelectedPaymentId(paymentId);
+    setPaymentAmount(String(suggestedAmount));
     setShowPaymentModal(true);
-    
-    modalAnimation.value = withTiming(1, { duration: 300 });
   };
 
   const handlePaymentSubmit = async () => {
-    if (!selectedCard || !paymentAmount) return;
+    if (!selectedPaymentId || !paymentAmount) return;
 
     const amount = parseFloat(paymentAmount);
     if (isNaN(amount) || amount <= 0) {
@@ -99,63 +48,10 @@ const PaymentsScreen: React.FC = () => {
       return;
     }
 
-    if (amount > selectedCard.currentBalance) {
-      Alert.alert('Invalid Amount', 'Payment amount cannot exceed current balance.');
-      return;
-    }
-
-    try {
-      setLoading(true);
-      
-      const newPayment: Omit<Payment, 'id'> = {
-        cardId: selectedCard.id,
-        amount,
-        date: new Date().toISOString(),
-        status: 'pending',
-        type: paymentType,
-      };
-
-      const createdPayment = await apiService.createPayment(newPayment);
-      addPayment(createdPayment);
-      
-      // Update card balance
-      const updatedCard = {
-        ...selectedCard,
-        currentBalance: selectedCard.currentBalance - amount,
-        availableCredit: selectedCard.availableCredit + amount,
-      };
-      
-      setCreditCards(creditCards.map(card => 
-        card.id === selectedCard.id ? updatedCard : card
-      ));
-
-      setShowPaymentModal(false);
-      modalAnimation.value = withTiming(0, { duration: 300 });
-      
-      Alert.alert('Success', 'Payment submitted successfully!');
-    } catch (err) {
-      Alert.alert('Error', 'Failed to submit payment. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePaymentTypeChange = (type: 'minimum' | 'full' | 'custom') => {
-    setPaymentType(type);
-    
-    if (selectedCard) {
-      switch (type) {
-        case 'minimum':
-          setPaymentAmount(selectedCard.minimumPayment.toString());
-          break;
-        case 'full':
-          setPaymentAmount(selectedCard.currentBalance.toString());
-          break;
-        case 'custom':
-          setPaymentAmount('');
-          break;
-      }
-    }
+    // Mark payment as paid
+    updatePayment(selectedPaymentId, { isPaid: true, amount });
+    setShowPaymentModal(false);
+    Alert.alert('Success', 'Payment submitted successfully!');
   };
 
   const formatCurrency = (amount: number) => {
@@ -190,65 +86,41 @@ const PaymentsScreen: React.FC = () => {
     }
   };
 
-  const getPaymentStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed': return 'checkmark-circle';
-      case 'pending': return 'time';
-      case 'failed': return 'close-circle';
-      default: return 'help-circle';
-    }
-  };
+  // replaced icon mapping with simple emoji text elsewhere
 
-  const upcomingPayments = payments.filter(payment => {
-    const paymentDate = new Date(payment.date);
+  const upcomingPayments = useMemo(() => {
     const today = new Date();
-    return paymentDate >= today && payment.status === 'pending';
-  });
+    return payments.filter((p) => !p.isPaid && new Date(p.dueDate) >= today);
+  }, [payments]);
 
-  const recentPayments = payments
-    .filter(payment => payment.status === 'completed')
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 5);
+  const recentPayments = useMemo(() => {
+    return payments
+      .filter((p) => p.isPaid)
+      .sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime())
+      .slice(0, 5);
+  }, [payments]);
 
-  const modalAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: modalAnimation.value,
-      transform: [
-        {
-          scale: withSpring(modalAnimation.value, {
-            damping: 15,
-            stiffness: 150,
-          }),
-        },
-      ],
-    };
-  });
+  // const modalAnimatedStyle = useAnimatedStyle(() => {
+  //   return {
+  //     opacity: modalAnimation.value,
+  //     transform: [
+  //       {
+  //         scale: withSpring(modalAnimation.value, {
+  //           damping: 15,
+  //           stiffness: 150,
+  //         }),
+  //       },
+  //     ],
+  //   };
+  // });
 
-  const buttonAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: buttonAnimation.value }],
-    };
-  });
+  // const buttonAnimatedStyle = useAnimatedStyle(() => {
+  //   return {
+  //     transform: [{ scale: buttonAnimation.value }],
+  //   };
+  // });
 
-  if (isLoading && !refreshing) {
-    return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading...</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.errorContainer}>
-        <Icon name="alert-circle" size={48} color="#F44336" />
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={loadData}>
-          <Text style={styles.retryButtonText}>Retry</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
+  // no remote loading/error handling; data is local
 
   return (
     <View style={styles.container}>
@@ -263,8 +135,8 @@ const PaymentsScreen: React.FC = () => {
           <Text style={styles.sectionTitle}>Upcoming Payments</Text>
           {upcomingPayments.length > 0 ? (
             upcomingPayments.map((payment) => {
-              const card = creditCards.find(c => c.id === payment.cardId);
-              const daysUntil = getDaysUntilPayment(payment.date);
+              const card = cards.find(c => c.id === payment.cardId);
+              const daysUntil = getDaysUntilPayment(payment.dueDate);
               
               return (
                 <TouchableOpacity
@@ -274,8 +146,8 @@ const PaymentsScreen: React.FC = () => {
                 >
                   <View style={styles.paymentHeader}>
                     <View>
-                      <Text style={styles.cardName}>{card?.name || 'Unknown Card'}</Text>
-                      <Text style={styles.paymentDate}>{formatDate(payment.date)}</Text>
+                      <Text style={styles.cardName}>{card ? card.type : 'Unknown Card'}</Text>
+                      <Text style={styles.paymentDate}>{formatDate(payment.dueDate)}</Text>
                     </View>
                     <View style={styles.paymentAmountContainer}>
                       <Text style={styles.paymentAmount}>
@@ -293,14 +165,14 @@ const PaymentsScreen: React.FC = () => {
                   </View>
                   <View style={styles.paymentFooter}>
                     <View style={styles.paymentTypeContainer}>
-                      <Icon name="card" size={16} color="#666" />
+                      <Text>💳</Text>
                       <Text style={styles.paymentType}>
-                        {payment.type.charAt(0).toUpperCase() + payment.type.slice(1)} Payment
+                        Scheduled Payment
                       </Text>
                     </View>
                     <TouchableOpacity
                       style={styles.payNowButton}
-                      onPress={() => card && handleMakePayment(card)}
+                      onPress={() => handleMakePayment(payment.id, payment.amount)}
                     >
                       <Text style={styles.payNowText}>Pay Now</Text>
                     </TouchableOpacity>
@@ -310,7 +182,7 @@ const PaymentsScreen: React.FC = () => {
             })
           ) : (
             <View style={styles.emptyState}>
-              <Icon name="checkmark-circle" size={48} color="#4CAF50" />
+              <Text style={{ fontSize: 40 }}>✅</Text>
               <Text style={styles.emptyStateText}>No upcoming payments</Text>
               <Text style={styles.emptyStateSubtext}>You're all caught up!</Text>
             </View>
@@ -320,27 +192,24 @@ const PaymentsScreen: React.FC = () => {
         {/* Credit Cards */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Make a Payment</Text>
-          {creditCards.map((card) => (
+          {cards.map((card) => (
             <View key={card.id} style={styles.cardItem}>
               <View style={styles.cardInfo}>
-                <Text style={styles.cardName}>{card.name}</Text>
-                <Text style={styles.cardNumber}>{card.cardNumber}</Text>
+                <Text style={styles.cardName}>{card.type}</Text>
+                <Text style={styles.cardNumber}>{card.number}</Text>
                 <View style={styles.cardBalanceRow}>
                   <Text style={styles.balanceLabel}>Balance:</Text>
-                  <Text style={styles.balanceAmount}>
-                    {formatCurrency(card.currentBalance)}
-                  </Text>
+                  <Text style={styles.balanceAmount}>{formatCurrency(card.balance)}</Text>
                 </View>
-                <View style={styles.cardBalanceRow}>
-                  <Text style={styles.balanceLabel}>Min Payment:</Text>
-                  <Text style={styles.balanceAmount}>
-                    {formatCurrency(card.minimumPayment)}
-                  </Text>
-                </View>
+                <View style={styles.cardBalanceRow} />
               </View>
               <TouchableOpacity
                 style={styles.makePaymentButton}
-                onPress={() => handleMakePayment(card)}
+                onPress={() => {
+                  const firstUpcoming = upcomingPayments.find((p) => p.cardId === card.id);
+                  if (firstUpcoming) handleMakePayment(firstUpcoming.id, firstUpcoming.amount);
+                  else Alert.alert('No payment scheduled', 'There are no upcoming payments for this card.');
+                }}
               >
                 <Text style={styles.makePaymentText}>Pay</Text>
               </TouchableOpacity>
@@ -353,7 +222,7 @@ const PaymentsScreen: React.FC = () => {
           <Text style={styles.sectionTitle}>Recent Payments</Text>
           {recentPayments.length > 0 ? (
             recentPayments.map((payment) => {
-              const card = creditCards.find(c => c.id === payment.cardId);
+              const card = cards.find(c => c.id === payment.cardId);
               
               return (
                 <TouchableOpacity
@@ -363,25 +232,15 @@ const PaymentsScreen: React.FC = () => {
                 >
                   <View style={styles.recentPaymentHeader}>
                     <View style={styles.recentPaymentInfo}>
-                      <Text style={styles.cardName}>{card?.name || 'Unknown Card'}</Text>
-                      <Text style={styles.paymentDate}>{formatDate(payment.date)}</Text>
+                      <Text style={styles.cardName}>{card ? card.type : 'Unknown Card'}</Text>
+                      <Text style={styles.paymentDate}>{formatDate(payment.dueDate)}</Text>
                     </View>
                     <View style={styles.recentPaymentAmount}>
                       <Text style={styles.paymentAmount}>
                         {formatCurrency(payment.amount)}
                       </Text>
                       <View style={styles.statusContainer}>
-                        <Icon
-                          name={getPaymentStatusIcon(payment.status)}
-                          size={16}
-                          color={getPaymentStatusColor(payment.status)}
-                        />
-                        <Text style={[
-                          styles.statusText,
-                          { color: getPaymentStatusColor(payment.status) }
-                        ]}>
-                          {payment.status.charAt(0).toUpperCase() + payment.status.slice(1)}
-                        </Text>
+                        <Text style={styles.statusText}>✅ Paid</Text>
                       </View>
                     </View>
                   </View>
@@ -390,7 +249,7 @@ const PaymentsScreen: React.FC = () => {
             })
           ) : (
             <View style={styles.emptyState}>
-              <Icon name="time" size={48} color="#666" />
+              <Text style={{ fontSize: 40 }}>🕒</Text>
               <Text style={styles.emptyStateText}>No recent payments</Text>
             </View>
           )}
@@ -405,75 +264,24 @@ const PaymentsScreen: React.FC = () => {
         onRequestClose={() => setShowPaymentModal(false)}
       >
         <View style={styles.modalOverlay}>
-          <Animated.View style={[styles.modalContent, modalAnimatedStyle]}>
+          <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Make Payment</Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowPaymentModal(false);
-                  modalAnimation.value = withTiming(0, { duration: 300 });
-                }}
-              >
-                <Icon name="close" size={24} color="#666" />
+              <TouchableOpacity onPress={() => setShowPaymentModal(false)}>
+                <Text style={{ fontSize: 18 }}>✖️</Text>
               </TouchableOpacity>
             </View>
 
-            {selectedCard && (
+            {selectedPayment && (
               <>
                 <View style={styles.selectedCardInfo}>
-                  <Text style={styles.selectedCardName}>{selectedCard.name}</Text>
-                  <Text style={styles.selectedCardNumber}>{selectedCard.cardNumber}</Text>
+                  <Text style={styles.selectedCardName}>Payment</Text>
+                  <Text style={styles.selectedCardNumber}>Due: {formatDate(selectedPayment.dueDate)}</Text>
                   <Text style={styles.selectedCardBalance}>
-                    Current Balance: {formatCurrency(selectedCard.currentBalance)}
+                    Amount: {formatCurrency(selectedPayment.amount)}
                   </Text>
                 </View>
-
-                <View style={styles.paymentTypeSelector}>
-                  <TouchableOpacity
-                    style={[
-                      styles.paymentTypeButton,
-                      paymentType === 'minimum' && styles.paymentTypeButtonActive
-                    ]}
-                    onPress={() => handlePaymentTypeChange('minimum')}
-                  >
-                    <Text style={[
-                      styles.paymentTypeButtonText,
-                      paymentType === 'minimum' && styles.paymentTypeButtonTextActive
-                    ]}>
-                      Minimum ({formatCurrency(selectedCard.minimumPayment)})
-                    </Text>
-                  </TouchableOpacity>
-                  
-                  <TouchableOpacity
-                    style={[
-                      styles.paymentTypeButton,
-                      paymentType === 'full' && styles.paymentTypeButtonActive
-                    ]}
-                    onPress={() => handlePaymentTypeChange('full')}
-                  >
-                    <Text style={[
-                      styles.paymentTypeButtonText,
-                      paymentType === 'full' && styles.paymentTypeButtonTextActive
-                    ]}>
-                      Full Balance ({formatCurrency(selectedCard.currentBalance)})
-                    </Text>
-                  </TouchableOpacity>
-                  
-                  <TouchableOpacity
-                    style={[
-                      styles.paymentTypeButton,
-                      paymentType === 'custom' && styles.paymentTypeButtonActive
-                    ]}
-                    onPress={() => handlePaymentTypeChange('custom')}
-                  >
-                    <Text style={[
-                      styles.paymentTypeButtonText,
-                      paymentType === 'custom' && styles.paymentTypeButtonTextActive
-                    ]}>
-                      Custom Amount
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                
 
                 <View style={styles.amountInputContainer}>
                   <Text style={styles.amountLabel}>Payment Amount</Text>
@@ -487,23 +295,15 @@ const PaymentsScreen: React.FC = () => {
                   />
                 </View>
 
-                <Animated.View style={buttonAnimatedStyle}>
-                  <TouchableOpacity
-                    style={styles.submitButton}
-                    onPress={handlePaymentSubmit}
-                    onPressIn={() => {
-                      buttonAnimation.value = withTiming(0.95, { duration: 100 });
-                    }}
-                    onPressOut={() => {
-                      buttonAnimation.value = withTiming(1, { duration: 100 });
-                    }}
-                  >
-                    <Text style={styles.submitButtonText}>Submit Payment</Text>
-                  </TouchableOpacity>
-                </Animated.View>
+                <TouchableOpacity
+                  style={styles.submitButton}
+                  onPress={handlePaymentSubmit}
+                >
+                  <Text style={styles.submitButtonText}>Submit Payment</Text>
+                </TouchableOpacity>
               </>
             )}
-          </Animated.View>
+          </View>
         </View>
       </Modal>
     </View>

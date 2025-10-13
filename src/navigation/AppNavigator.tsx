@@ -1,8 +1,9 @@
 import React from 'react';
+import { Text } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import Icon from 'react-native-vector-icons/Ionicons';
+// import Icon from 'react-native-vector-icons/Ionicons';
 
 import { RootStackParamList, MainTabParamList } from '../types';
 import DashboardScreen from '../screens/DashboardScreen';
@@ -21,21 +22,21 @@ const MainTabNavigator = () => {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         tabBarIcon: ({ focused, color, size }) => {
-          let iconName: string;
+          let iconText: string;
 
           if (route.name === 'Dashboard') {
-            iconName = focused ? 'home' : 'home-outline';
+            iconText = '🏠';
           } else if (route.name === 'Payments') {
-            iconName = focused ? 'card' : 'card-outline';
+            iconText = '💳';
           } else if (route.name === 'History') {
-            iconName = focused ? 'time' : 'time-outline';
+            iconText = '📊';
           } else if (route.name === 'Profile') {
-            iconName = focused ? 'person' : 'person-outline';
+            iconText = '👤';
           } else {
-            iconName = 'help-outline';
+            iconText = '❓';
           }
 
-          return <Icon name={iconName} size={size} color={color} />;
+          return <Text style={{ fontSize: size, color }}>{iconText}</Text>;
         },
         tabBarActiveTintColor: '#007AFF',
         tabBarInactiveTintColor: 'gray',
