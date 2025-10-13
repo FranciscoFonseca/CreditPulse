@@ -124,8 +124,6 @@ The iOS widget displays:
 
 ## Screenshots
 
-Place your screenshots under `docs/` and update the filenames if needed.
-
 ### Dashboard
 
 ![Dashboard](docs/dashboard.png)
