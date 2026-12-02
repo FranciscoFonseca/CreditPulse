@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { CreditCard, Payment, Transaction } from '../store/useStore';
+import { daysFromNow } from '../utils/dates';
 
 // Mock API base URL
 const API_BASE_URL = 'https://jsonplaceholder.typicode.com';
@@ -42,7 +43,7 @@ const mockPayments: Payment[] = [
     id: '1',
     cardId: '1',
     amount: 125,
-    dueDate: '2024-12-15',
+    dueDate: daysFromNow(12),
     isPaid: false,
     description: 'Monthly payment',
   },
@@ -50,7 +51,7 @@ const mockPayments: Payment[] = [
     id: '2',
     cardId: '2',
     amount: 85,
-    dueDate: '2024-12-20',
+    dueDate: daysFromNow(17),
     isPaid: false,
     description: 'Monthly payment',
   },
@@ -61,7 +62,7 @@ const mockTransactions: Transaction[] = [
     id: '1',
     cardId: '1',
     amount: 125,
-    date: '2024-11-15',
+    date: daysFromNow(-1),
     description: 'Payment received',
     category: 'Payment',
     type: 'payment',
@@ -70,7 +71,7 @@ const mockTransactions: Transaction[] = [
     id: '2',
     cardId: '1',
     amount: -45.50,
-    date: '2024-11-14',
+    date: daysFromNow(-2),
     description: 'Grocery Store',
     category: 'Food',
     type: 'purchase',
@@ -79,7 +80,7 @@ const mockTransactions: Transaction[] = [
     id: '3',
     cardId: '1',
     amount: -89.99,
-    date: '2024-11-13',
+    date: daysFromNow(-3),
     description: 'Online Purchase',
     category: 'Shopping',
     type: 'purchase',

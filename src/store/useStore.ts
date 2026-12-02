@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { daysFromNow } from '../utils/dates';
 
 export interface CreditCard {
   id: string;
@@ -109,7 +110,7 @@ export const useStore = create<AppState>()(
           id: '1',
           cardId: '1',
           amount: 125,
-          dueDate: '2024-12-15',
+          dueDate: daysFromNow(12),
           isPaid: false,
           description: 'Monthly payment',
         },
@@ -117,7 +118,7 @@ export const useStore = create<AppState>()(
           id: '2',
           cardId: '2',
           amount: 85,
-          dueDate: '2024-12-20',
+          dueDate: daysFromNow(17),
           isPaid: false,
           description: 'Monthly payment',
         },
@@ -128,7 +129,7 @@ export const useStore = create<AppState>()(
           id: '1',
           cardId: '1',
           amount: 125,
-          date: '2024-11-15',
+          date: daysFromNow(-1),
           description: 'Payment received',
           category: 'Payment',
           type: 'payment',
@@ -137,7 +138,7 @@ export const useStore = create<AppState>()(
           id: '2',
           cardId: '1',
           amount: -45.50,
-          date: '2024-11-14',
+          date: daysFromNow(-2),
           description: 'Grocery Store',
           category: 'Food',
           type: 'purchase',
@@ -146,7 +147,7 @@ export const useStore = create<AppState>()(
           id: '3',
           cardId: '1',
           amount: -89.99,
-          date: '2024-11-13',
+          date: daysFromNow(-3),
           description: 'Online Purchase',
           category: 'Shopping',
           type: 'purchase',

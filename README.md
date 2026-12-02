@@ -1,201 +1,116 @@
 # CreditPulse
 
-A React Native app that tracks user credit balances and payment schedules with an iOS widget integration.
+A React Native credit tracker with a **native iOS home-screen widget**. The app keeps balances, payment due dates and utilization in a Zustand store, and pushes that data through a **Swift native module** into an **App Group** that a **WidgetKit** extension reads, so the widget always mirrors the app.
+
+> Built as a showcase for React Native and native iOS integration: TypeScript on the JS side, Swift and SwiftUI on the native side, and a typed bridge between them.
+
+<p>
+  <img src="docs/dashboard.png" alt="Dashboard" width="260" />
+  <img src="docs/payments.png" alt="Payments" width="260" />
+  <img src="docs/card-details.png" alt="Card details" width="260" />
+</p>
+
+<p>
+  <img src="docs/widget-small.png" alt="Small widget" height="150" />
+  <img src="docs/widget-medium.png" alt="Medium widget" height="150" />
+</p>
+
+## Highlights
+
+- **Native iOS widget (WidgetKit + SwiftUI).** Small and medium home-screen widgets with balance, available credit, next payment and utilization.
+- **Custom native module.** A Swift bridge (`CreditPulseWidgetBridge`) exposes promise-based `updateWidgetData` and `reloadWidget` methods to JavaScript.
+- **Shared App Group storage.** The app and the widget extension share data via `UserDefaults(suiteName:)`, and the bridge calls `WidgetCenter.reloadAllTimelines()` on every update.
+- **Reactive sync.** A `useWidget()` hook watches the store and pushes fresh totals to the widget whenever cards, payments or transactions change.
+- **State management with Zustand**, persisted with AsyncStorage.
+- **Local notifications** (Notifee) for payment reminders, due-today alerts and high-utilization warnings.
+
+## Architecture
+
+```
+┌──────────────────────── React Native (TypeScript) ────────────────────────┐
+│  Screens ─► Zustand store ─► useWidget() ─► WidgetService.syncDataToWidget │
+│                                                     │ NativeModules        │
+└─────────────────────────────────────────────────────┼──────────────────────┘
+                                                      ▼
+┌────────────────────────────── iOS app (Swift) ────────────────────────────┐
+│  CreditPulseWidgetBridge.swift  (exported with RCT_EXTERN_MODULE in .m)   │
+│    updateWidgetData(data) ─► UserDefaults(suiteName: App Group)           │
+│                           ─► WidgetCenter.shared.reloadAllTimelines()     │
+└────────────────────────────────────┬──────────────────────────────────────┘
+                                     │ shared App Group container
+                                     ▼
+┌─────────────────────── Widget extension (SwiftUI + WidgetKit) ────────────┐
+│  TimelineProvider reads "widgetData" ─► SmallWidgetView / MediumWidgetView │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+| Layer | File |
+|---|---|
+| Hook that syncs the store to the widget | [`src/hooks/useWidget.ts`](src/hooks/useWidget.ts) |
+| Typed wrapper around the native module | [`src/services/widgetService.ts`](src/services/widgetService.ts) |
+| Swift native module | [`ios/CreditPulseWidgetBridge.swift`](ios/CreditPulseWidgetBridge.swift) |
+| Objective-C export | [`ios/CreditPulseWidgetBridge.m`](ios/CreditPulseWidgetBridge.m) |
+| Widget timeline and SwiftUI views | [`ios/CreditPulseWidget/CreditPulseWidget.swift`](ios/CreditPulseWidget/CreditPulseWidget.swift) |
+| Global state | [`src/store/useStore.ts`](src/store/useStore.ts) |
+
+## Tech stack
+
+React Native · TypeScript · Zustand · React Navigation (stack + bottom tabs) · Reanimated · Notifee · AsyncStorage · Axios · Swift · SwiftUI · WidgetKit
 
 ## Features
 
-- **Dashboard**: Overview of credit balances, payment dates, and utilization
-- **Payments**: Make payments and view payment history
-- **Credit History**: Detailed transaction history with filtering
-- **Profile**: User settings and notification preferences
-- **iOS Widget**: Home screen widget showing credit info and payment dates
-- **Push Notifications**: Payment reminders and low balance alerts
-- **Smooth Animations**: Powered by React Native Reanimated
+- **Dashboard:** total available credit, utilization bar, card carousel and days until the next payment
+- **Payments:** upcoming payments with due-soon highlighting, and a payment flow
+- **History:** transaction history with filtering
+- **Card details:** per-card balance, limit and upcoming payments
+- **Profile & settings:** notification preferences
+- **Widgets:** small and medium sizes on the iOS home screen
 
-## Tech Stack
+The app runs on a mock API ([`src/services/api.ts`](src/services/api.ts)). Mock dates are generated relative to today, so payment countdowns always look realistic. Replace the mock data with real endpoints to connect a backend.
 
-- **React Native 0.82.0**
-- **TypeScript**
-- **React Navigation 7**
-- **Zustand** for state management
-- **Axios** for API calls
-- **React Native Reanimated** for animations
-- Emoji-based icons (no vector icon dependency)
-- **Push Notifications**
-- **iOS WidgetKit** for widgets
+## Running locally
 
-## Setup Instructions
+Requirements: Node 18+, Xcode, CocoaPods, and Android Studio for Android.
 
-### Prerequisites
-
-- Node.js >= 20
-- React Native CLI
-- Xcode (for iOS development)
-- Android Studio (for Android development)
-
-### Installation
-
-1. Clone the repository:
 ```bash
-git clone <repository-url>
+git clone https://github.com/FranciscoFonseca/CreditPulse.git
 cd CreditPulse
-```
-
-2. Install dependencies:
-```bash
-npm install
-```
-
-3. Install iOS dependencies:
-```bash
+yarn install
 cd ios && pod install && cd ..
+yarn ios        # or: yarn android
 ```
 
-### iOS Setup
+### Widget setup (iOS)
 
-1. **App Groups Configuration**:
-   - Open `ios/CreditPulse.xcworkspace` in Xcode
-   - Select the main app target
-   - Go to "Signing & Capabilities"
-   - Add "App Groups" capability
-   - Create a new group: `group.com.creditpulse.shared`
-   - Repeat for the widget extension target
+The app and the widget share data through the App Group `group.com.francisco.CreditPulse`. If you change the bundle identifier or signing team:
 
-2. **Widget Extension**:
-   - The widget extension is already configured in `ios/CreditPulseWidget/`
-   - Make sure the widget target is added to your Xcode project
-   - Set the same app group for the widget extension
+1. Open `ios/CreditPulse.xcworkspace` in Xcode.
+2. For both the **CreditPulse** and **CreditPulseWidgetExtension** targets, open *Signing & Capabilities → App Groups* and select the same group.
+3. If you rename the group, update it in `CreditPulseWidgetBridge.swift` and `CreditPulseWidget/CreditPulseWidget.swift`.
 
-3. **Run on iOS**:
-```bash
-npm run ios
-```
+Run the app once, then long-press the home screen and add the **CreditPulse** widget.
 
-### Android Setup
-
-1. **Run on Android**:
-```bash
-npm run android
-```
-
-## Project Structure
+## Project structure
 
 ```
 src/
-├── components/          # Reusable UI components
-├── hooks/              # Custom React hooks
-│   ├── useNotifications.ts
-│   └── useWidget.ts
-├── navigation/         # Navigation configuration
-│   └── AppNavigator.tsx
-├── screens/           # App screens
-│   ├── DashboardScreen.tsx
-│   ├── PaymentsScreen.tsx
-│   ├── HistoryScreen.tsx
-│   ├── ProfileScreen.tsx
-│   ├── PaymentDetailsScreen.tsx
-│   ├── CardDetailsScreen.tsx
-│   └── SettingsScreen.tsx
-├── services/          # API and external services
-│   ├── api.ts
-│   ├── notificationService.ts
-│   └── widgetService.ts
-├── store/             # Zustand state management
-│   └── useStore.ts
-├── types/             # TypeScript type definitions
-│   └── index.ts
-└── utils/             # Utility functions
+├── hooks/         useNotifications.ts, useWidget.ts
+├── navigation/    AppNavigator.tsx
+├── screens/       Dashboard, Payments, History, Profile, PaymentDetails, CardDetails, Settings
+├── services/      api.ts (mock), notificationService.ts, widgetService.ts
+├── store/         useStore.ts (Zustand + persist)
+├── types/         shared TypeScript types
+└── utils/         dates.ts
+ios/
+├── CreditPulseWidgetBridge.swift / .m    native module
+└── CreditPulseWidget/                    WidgetKit extension
 ```
 
-## iOS Widget
+## Author
 
-The iOS widget displays:
-- Current available credit
-- Next payment due date
-- Billing cycle progress bar
-- Available in small, medium, and large sizes
-
-### Widget Data Flow
-
-1. React Native app updates credit data
-2. Data is stored in shared UserDefaults (App Groups)
-3. Widget reads data from shared container
-4. Widget updates automatically via WidgetKit
-
-## Screenshots
-
-### Dashboard
-
-![Dashboard](docs/dashboard.png)
-
-### iOS Widgets
-
-Small:
-
-![Widget Small](docs/widget-small.png)
-
-Medium:
-
-![Widget Medium](docs/widget-medium.png)
-
-### Payments (optional)
-
-![Payments](docs/payments.png)
-
-### Card Details (optional)
-
-![Card Details](docs/card-details.png)
-
-## Push Notifications
-
-The app sends notifications for:
-- Payment reminders (24 hours before due date)
-- Low balance alerts (when utilization > 80%)
-- Payment due alerts (when payment is due today)
-
-## Mock API
-
-The app uses a mock API service that simulates:
-- Credit card data
-- Payment history
-- Transaction history
-- User profile data
-
-To use a real API, replace the mock data in `src/services/api.ts` with actual API calls.
-
-## Development
-
-### Running the App
-
-```bash
-# Start Metro bundler
-npm start
-
-# Run on iOS
-npm run ios
-
-# Run on Android
-npm run android
-```
-
-### Building for Production
-
-```bash
-# iOS
-cd ios && xcodebuild -workspace CreditPulse.xcworkspace -scheme CreditPulse -configuration Release
-
-# Android
-cd android && ./gradlew assembleRelease
-```
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
+**Francisco Fonseca**, Senior Full Stack Developer (React Native · TypeScript · Node.js)
+[LinkedIn](https://www.linkedin.com/in/franciscofonseca-dev/) · [Portfolio](https://franciscofonseca.github.io/)
 
 ## License
 
-This project is licensed under the MIT License.
+MIT

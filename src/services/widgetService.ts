@@ -12,8 +12,20 @@ interface WidgetBridge {
   reloadWidget(): Promise<void>;
 }
 
+// "2026-12-14" -> "Dec 14, 2026" (parsed as a local date, not UTC)
+const formatWidgetDate = (isoDate: string): string => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
 // Get the native module
-const { WidgetBridge: NativeWidgetBridge } = NativeModules as { WidgetBridge: WidgetBridge };
+const { CreditPulseWidgetBridge: NativeWidgetBridge } = NativeModules as {
+  CreditPulseWidgetBridge?: WidgetBridge;
+};
 
 export class WidgetService {
   static async updateWidgetData(data: {
@@ -83,7 +95,7 @@ export class WidgetService {
       const widgetData = {
         totalBalance,
         availableCredit: totalAvailableCredit,
-        nextPaymentDate: nextPayment?.dueDate || '',
+        nextPaymentDate: nextPayment ? formatWidgetDate(nextPayment.dueDate) : '',
         nextPaymentAmount: nextPayment?.amount || 0,
         creditUtilization: Math.round(creditUtilization * 10) / 10, // Round to 1 decimal
       };
